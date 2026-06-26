@@ -1,0 +1,325 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>뷰파인더 — 세상의 한 조각만 남기기</title>
+<style>
+  :root{
+    --ink:#14110F; --ink-soft:#3B352E; --paper:#F2EDE4; --paper-dim:#C9C1B4;
+    --verm:#E2503A; --verm-dk:#C23D2A; --graph:#8A847B;
+    --sans:-apple-system,BlinkMacSystemFont,"Apple SD Gothic Neo","Malgun Gothic","Noto Sans KR",sans-serif;
+    --mono:"SF Mono",ui-monospace,Menlo,Consolas,"D2Coding",monospace;
+  }
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent;}
+  html,body{margin:0;height:100%;background:var(--ink);color:var(--paper);
+    font-family:var(--sans);overscroll-behavior:none;}
+  #app{position:fixed;inset:0;height:100vh;height:100dvh;overflow:hidden;
+    user-select:none;-webkit-user-select:none;}
+
+  /* live camera */
+  #cam{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;background:#000;}
+  #cam.mirror{transform:scaleX(-1);}
+
+  /* the square frame: transparent hole, surround darkened by a huge shadow */
+  #frame{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);
+    pointer-events:none;z-index:10;border-radius:2px;
+    box-shadow:0 0 0 100vmax rgba(20,17,15,.82);
+    transition:box-shadow .18s ease, background .18s ease;}
+  #frame.invert{box-shadow:0 0 0 100vmax rgba(20,17,15,0);
+    background:rgba(20,17,15,.93);}
+  /* vermilion viewfinder brackets — the project signature */
+  .br{position:absolute;width:30px;height:30px;border:3px solid var(--verm);}
+  .br.tl{top:-3px;left:-3px;border-right:none;border-bottom:none;}
+  .br.tr{top:-3px;right:-3px;border-left:none;border-bottom:none;}
+  .br.bl{bottom:-3px;left:-3px;border-right:none;border-top:none;}
+  .br.br2{bottom:-3px;right:-3px;border-left:none;border-top:none;}
+
+  /* top metadata readout */
+  #meta{position:absolute;top:0;left:0;right:0;z-index:20;
+    display:flex;justify-content:space-between;align-items:center;gap:12px;
+    padding:14px 16px;font-family:var(--mono);font-size:11px;letter-spacing:.06em;
+    color:var(--paper-dim);text-transform:uppercase;
+    padding-top:max(14px,env(safe-area-inset-top));}
+  #meta .dot{color:var(--verm);}
+
+  /* bottom controls */
+  #ui{position:absolute;left:0;right:0;bottom:0;z-index:30;
+    padding:14px 16px calc(16px + env(safe-area-inset-bottom));
+    background:linear-gradient(to top,rgba(20,17,15,.78),rgba(20,17,15,.16) 80%,transparent);
+    display:flex;flex-direction:column;gap:14px;}
+  .sizerow{display:flex;align-items:center;gap:12px;}
+  .sizerow label{font-family:var(--mono);font-size:11px;letter-spacing:.08em;
+    color:var(--paper-dim);text-transform:uppercase;white-space:nowrap;}
+  input[type=range]{-webkit-appearance:none;appearance:none;flex:1;height:3px;
+    background:rgba(242,237,228,.32);border-radius:99px;outline:none;}
+  input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;appearance:none;
+    width:26px;height:26px;border-radius:50%;background:var(--paper);
+    border:2px solid var(--verm);cursor:pointer;}
+  input[type=range]::-moz-range-thumb{width:26px;height:26px;border-radius:50%;
+    background:var(--paper);border:2px solid var(--verm);cursor:pointer;border:2px solid var(--verm);}
+
+  .btnrow{display:flex;align-items:center;justify-content:space-between;gap:14px;}
+  .side{flex:1;display:flex;}
+  .side.right{justify-content:flex-end;}
+  .pill{font-family:var(--sans);font-size:14px;font-weight:700;color:var(--paper);
+    background:rgba(242,237,228,.08);border:1px solid rgba(242,237,228,.28);
+    padding:11px 16px;border-radius:99px;cursor:pointer;line-height:1;}
+  .pill:active{background:rgba(242,237,228,.18);}
+  .pill.on{background:var(--verm);border-color:var(--verm);color:var(--paper);}
+
+  /* shutter */
+  #shoot{width:76px;height:76px;border-radius:50%;border:none;cursor:pointer;
+    background:var(--verm);box-shadow:0 0 0 4px rgba(20,17,15,.55),0 0 0 6px var(--paper);
+    flex:0 0 auto;}
+  #shoot:active{transform:scale(.94);}
+
+  /* start screen */
+  .screen{position:absolute;inset:0;z-index:40;background:var(--ink);
+    display:flex;flex-direction:column;align-items:center;justify-content:center;
+    text-align:center;padding:32px;gap:0;}
+  .screen .stagebr{position:absolute;inset:22px;pointer-events:none;}
+  .eyebrow{font-family:var(--mono);font-size:12px;letter-spacing:.18em;
+    color:var(--verm);text-transform:uppercase;margin-bottom:18px;}
+  h1{font-size:clamp(40px,12vw,76px);font-weight:800;margin:0 0 18px;letter-spacing:-.01em;}
+  .lead{font-size:clamp(17px,4.6vw,21px);font-weight:600;color:var(--paper);
+    max-width:18em;line-height:1.5;margin:0 0 8px;}
+  .sub{font-size:14px;color:var(--graph);max-width:20em;line-height:1.55;margin:0 0 30px;}
+  .cta{font-family:var(--sans);font-size:18px;font-weight:700;color:var(--paper);
+    background:var(--verm);border:none;border-radius:99px;padding:16px 38px;cursor:pointer;}
+  .cta:active{background:var(--verm-dk);}
+  .hint{font-family:var(--mono);font-size:11px;color:var(--graph);margin-top:14px;letter-spacing:.04em;}
+
+  /* capture result */
+  #shot{position:absolute;inset:0;z-index:50;background:var(--ink);
+    display:none;flex-direction:column;align-items:center;justify-content:center;
+    padding:26px;gap:0;}
+  #shot.show{display:flex;}
+  .shotframe{position:relative;}
+  #shotImg{display:block;max-width:78vw;max-height:54vh;width:auto;height:auto;
+    background:var(--paper);border-radius:2px;}
+  .capcap{font-family:var(--mono);font-size:11px;letter-spacing:.1em;color:var(--verm);
+    text-transform:uppercase;margin:22px 0 8px;}
+  .capline{font-size:15px;color:var(--paper-dim);line-height:1.5;max-width:22em;
+    text-align:center;margin:0 0 26px;}
+  .shotbtns{display:flex;gap:14px;}
+
+  /* error / message */
+  #msg{position:absolute;left:50%;bottom:120px;transform:translateX(-50%);z-index:60;
+    max-width:84vw;background:var(--verm-dk);color:var(--paper);
+    padding:14px 18px;border-radius:10px;font-size:14px;line-height:1.5;
+    display:none;text-align:center;box-shadow:0 8px 30px rgba(0,0,0,.4);}
+  #msg.show{display:block;}
+  #msg button{margin-top:10px;font-family:var(--sans);font-weight:700;font-size:14px;
+    color:var(--verm-dk);background:var(--paper);border:none;border-radius:99px;
+    padding:9px 18px;cursor:pointer;}
+
+  :focus-visible{outline:3px solid var(--verm);outline-offset:2px;}
+  @media (prefers-reduced-motion:reduce){*{transition:none!important;}}
+</style>
+</head>
+<body>
+<div id="app">
+  <video id="cam" playsinline autoplay muted></video>
+
+  <div id="frame">
+    <span class="br tl"></span><span class="br tr"></span>
+    <span class="br bl"></span><span class="br br2"></span>
+  </div>
+
+  <div id="meta">
+    <span><span class="dot">▣</span> 뷰파인더 · <span id="modeLabel">담은 것</span></span>
+    <span>프레임 <span id="pct">66</span>%</span>
+  </div>
+
+  <div id="ui">
+    <div class="sizerow">
+      <label>프레임 크기</label>
+      <input id="size" type="range" min="35" max="92" value="66" aria-label="프레임 크기">
+    </div>
+    <div class="btnrow">
+      <div class="side">
+        <button id="invert" class="pill" aria-pressed="false">버린 것 보기</button>
+      </div>
+      <button id="shoot" aria-label="촬영"></button>
+      <div class="side right">
+        <button id="flip" class="pill">카메라 전환</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- start -->
+  <div id="start" class="screen">
+    <div class="stagebr">
+      <span class="br tl"></span><span class="br tr"></span>
+      <span class="br bl"></span><span class="br br2"></span>
+    </div>
+    <div class="eyebrow">낯설게 보기 · 미니 실습</div>
+    <h1>뷰파인더</h1>
+    <p class="lead">세상의 한 조각만 네모에 남기고,<br>나머지는 버린다.</p>
+    <p class="sub">사진가는 ‘고르는’ 사람. 네모 안에 무엇을 남길지, 네가 정한다.</p>
+    <button id="startBtn" class="cta">카메라 시작</button>
+    <div class="hint">‘허용’을 눌러야 카메라가 켜져요</div>
+  </div>
+
+  <!-- capture result -->
+  <div id="shot">
+    <div class="shotframe">
+      <img id="shotImg" alt="네가 고른 한 조각">
+      <span class="br tl"></span><span class="br tr"></span>
+      <span class="br bl"></span><span class="br br2"></span>
+    </div>
+    <div class="capcap">FRAME · 네가 고른 한 조각</div>
+    <div class="capline">담은 것 — 네모 안. &nbsp;버린 것 — 나머지 세상 전부.</div>
+    <div class="shotbtns">
+      <button id="save" class="pill on">저장</button>
+      <button id="again" class="pill">다시 찍기</button>
+    </div>
+  </div>
+
+  <!-- message -->
+  <div id="msg"><span id="msgText"></span><div id="msgBtnWrap"></div></div>
+</div>
+
+<script>
+(function(){
+  "use strict";
+  var cam   = document.getElementById('cam');
+  var frame = document.getElementById('frame');
+  var sizeEl= document.getElementById('size');
+  var pctEl = document.getElementById('pct');
+  var invertBtn = document.getElementById('invert');
+  var flipBtn   = document.getElementById('flip');
+  var shootBtn  = document.getElementById('shoot');
+  var modeLabel = document.getElementById('modeLabel');
+  var startScr  = document.getElementById('start');
+  var startBtn  = document.getElementById('startBtn');
+  var shot      = document.getElementById('shot');
+  var shotImg   = document.getElementById('shotImg');
+  var saveBtn   = document.getElementById('save');
+  var againBtn  = document.getElementById('again');
+  var msg       = document.getElementById('msg');
+  var msgText   = document.getElementById('msgText');
+  var msgBtnWrap= document.getElementById('msgBtnWrap');
+
+  var facing = 'environment';
+  var stream = null;
+  var frac = 0.66;       // square side as fraction of min(viewport) edge
+  var inverted = false;
+  var lastDataURL = null;
+
+  function showMsg(text, withRetry){
+    msgText.textContent = text;
+    msgBtnWrap.innerHTML = '';
+    if(withRetry){
+      var b = document.createElement('button');
+      b.textContent = '다시 시도';
+      b.onclick = function(){ hideMsg(); start(); };
+      msgBtnWrap.appendChild(b);
+    }
+    msg.classList.add('show');
+  }
+  function hideMsg(){ msg.classList.remove('show'); }
+
+  function sizeFrame(){
+    var edge = Math.min(window.innerWidth, window.innerHeight);
+    var s = Math.round(edge * frac);
+    frame.style.width = s + 'px';
+    frame.style.height = s + 'px';
+    pctEl.textContent = Math.round(frac * 100);
+  }
+
+  sizeEl.addEventListener('input', function(){
+    frac = parseInt(sizeEl.value,10) / 100;
+    sizeFrame();
+  });
+
+  invertBtn.addEventListener('click', function(){
+    inverted = !inverted;
+    frame.classList.toggle('invert', inverted);
+    invertBtn.classList.toggle('on', inverted);
+    invertBtn.setAttribute('aria-pressed', inverted ? 'true':'false');
+    invertBtn.textContent = inverted ? '담은 것 보기' : '버린 것 보기';
+    modeLabel.textContent = inverted ? '버린 것' : '담은 것';
+  });
+
+  function stopStream(){
+    if(stream){ stream.getTracks().forEach(function(t){ t.stop(); }); stream = null; }
+  }
+
+  function start(){
+    if(!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia){
+      showMsg('카메라를 켤 수 없어요. 이 페이지를 https 주소(선생님이 올려준 링크)에서 열어 주세요.', false);
+      return;
+    }
+    stopStream();
+    navigator.mediaDevices.getUserMedia({
+      video:{ facingMode:{ ideal:facing }, width:{ideal:1920}, height:{ideal:1920} },
+      audio:false
+    }).then(function(s){
+      stream = s;
+      cam.srcObject = s;
+      cam.classList.toggle('mirror', facing === 'user');
+      startScr.style.display = 'none';
+      hideMsg();
+      return cam.play().catch(function(){});
+    }).catch(function(err){
+      if(err && (err.name === 'NotAllowedError' || err.name === 'SecurityError')){
+        showMsg('카메라 권한이 꺼져 있어요. 브라우저 설정에서 카메라를 허용한 뒤 다시 시도하세요.', true);
+      } else if(err && err.name === 'NotFoundError'){
+        showMsg('카메라를 찾지 못했어요. 카메라가 있는 기기에서 열어 보세요.', true);
+      } else {
+        showMsg('카메라를 시작하지 못했어요. 페이지를 새로고침하거나 다시 시도하세요.', true);
+      }
+    });
+  }
+
+  startBtn.addEventListener('click', start);
+
+  flipBtn.addEventListener('click', function(){
+    facing = (facing === 'environment') ? 'user' : 'environment';
+    start();
+  });
+
+  function capture(){
+    if(!cam.videoWidth){ return; }
+    var vw = cam.videoWidth, vh = cam.videoHeight;
+    var cw = window.innerWidth, ch = window.innerHeight;
+    var scale = Math.max(cw/vw, ch/vh);          // object-fit: cover
+    var screenSide = Math.min(cw,ch) * frac;
+    var srcSide = Math.min(screenSide/scale, vw, vh);
+    var srcX = (vw - srcSide)/2;
+    var srcY = (vh - srcSide)/2;
+
+    var OUT = 1200;
+    var c = document.createElement('canvas');
+    c.width = OUT; c.height = OUT;
+    var ctx = c.getContext('2d');
+    if(facing === 'user'){ ctx.translate(OUT,0); ctx.scale(-1,1); }  // match mirrored preview
+    ctx.drawImage(cam, srcX, srcY, srcSide, srcSide, 0, 0, OUT, OUT);
+
+    lastDataURL = c.toDataURL('image/jpeg', 0.92);
+    shotImg.src = lastDataURL;
+    shot.classList.add('show');
+  }
+  shootBtn.addEventListener('click', capture);
+
+  againBtn.addEventListener('click', function(){ shot.classList.remove('show'); });
+
+  saveBtn.addEventListener('click', function(){
+    if(!lastDataURL) return;
+    var a = document.createElement('a');
+    a.href = lastDataURL;
+    a.download = '나의_한조각_' + Date.now() + '.jpg';
+    document.body.appendChild(a); a.click(); document.body.removeChild(a);
+  });
+
+  window.addEventListener('resize', sizeFrame);
+  window.addEventListener('orientationchange', function(){ setTimeout(sizeFrame,250); });
+
+  sizeFrame();
+})();
+</script>
+</body>
+</html>
